@@ -21,11 +21,11 @@ def google():
 def gmail_items(s,limit):
  out=[];token=None
  while len(out)<limit:
-  r=s.users().messages().list(userId='me',q='{subject:"booking confirmation" subject:"e-ticket" subject:"boarding pass" subject:"train ticket" subject:"hotel booking"} -category:promotions',maxResults=min(100,limit-len(out)),pageToken=token).execute()
+  r=s.users().messages().list(userId='me',q='{subject:"booking confirmation" subject:"e-ticket" subject:"boarding pass" subject:"train ticket" subject:"hotel booking" subject:"itinerary" subject:"flight confirmation" subject:"reservation" subject:"ticket confirmation" subject:"travel booking"} -category:promotions',maxResults=min(100,limit-len(out)),pageToken=token).execute()
   for m in r.get('messages',[]):
-   x=s.users().messages().get(userId='me',id=m['id'],format='metadata',metadataHeaders=['Subject','Date']).execute()
+   x=s.users().messages().get(userId='me',id=m['id'],format='full',fields='id,snippet,payload(headers)').execute()
    h={v['name']:v['value'] for v in x.get('payload',{}).get('headers',[])}
-   out.append('Gmail '+m['id']+' | '+h.get('Subject','')+' | '+h.get('Date',''))
+   out.append('Gmail '+m['id']+' | '+h.get('Subject','')+' | '+'Message sent date (not travel date): '+h.get('Date','')+' | '+str(x.get('snippet',''))[:1000])
   token=r.get('nextPageToken')
   if not token:break
  return out
