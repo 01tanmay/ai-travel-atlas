@@ -1,5 +1,5 @@
 """Read-only Google connectors, album index and Takeout metadata. Run locally."""
-import argparse,json,zipfile,os
+import argparse,json,zipfile,os,re
 from pathlib import Path
 from backend.discovery import discover,ingest
 from backend.import_albums import read_albums
@@ -37,7 +37,8 @@ def calendar_items(s,limit):
   for x in r.get('items',[]):
    if x.get('status')=='cancelled':continue
    title=x.get('summary','');loc=x.get('location','')
-   if not any(k in title.lower() for k in ('trip','flight','hotel','train','vacation','travel','tour','trek')):continue
+   if not re.search(r'\b(trip|flight|hotel|train|vacation|travel|tour|trek|boarding|check.in|holiday|itinerary)\b',title,re.I):continue
+   if re.search(r'\b(meeting|office|standup|interview|training|appointment|scrum)\b',title,re.I):continue
    out.append('Calendar '+x['id']+' | '+title+' | '+loc+' | '+str(x.get('start',{}))+' | '+str(x.get('end',{})))
   token=r.get('nextPageToken')
   if not token:break

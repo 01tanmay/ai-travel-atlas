@@ -18,7 +18,19 @@ if [ ! -s data/maps/cities15000.zip ] || ! .venv/bin/python -m zipfile -t data/m
   bash scripts/geodata.sh
 fi
 
-echo '[3/4] Verifying and building'
+echo '[3/4] Backing up local database, verifying and building'
+if [ -f data/atlas.sqlite ]; then
+  mkdir -p data/backups
+  .venv/bin/python - <<'PY'
+import sqlite3,datetime,os
+from pathlib import Path
+p=Path('data/backups')/('atlas-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite')
+with sqlite3.connect('data/atlas.sqlite') as source, sqlite3.connect(p) as target:
+    source.backup(target)
+os.chmod(p,0o600)
+print('Private database backup:',p)
+PY
+fi
 bash scripts/verify.sh
 
 echo '[4/4] Starting TravelAtlas'

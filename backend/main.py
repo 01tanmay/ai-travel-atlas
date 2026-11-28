@@ -26,7 +26,12 @@ class Record(BaseModel):
 @app.get('/api/state')
 def state():
  from backend.geo import enrich
- return {k:[enrich(r) if k=='visits' else r for r in records(k)] for k in KINDS}
+ from backend.journeys import visit_dates
+ result={k:[enrich(r) if k=='visits' else r for r in records(k)] for k in KINDS}
+ for r in result['visits']:
+  a,b=visit_dates(r)
+  if a:r.update(visit_start=str(a),visit_end=str(b))
+ return result
 @app.put('/api/{kind}/{id}')
 def put(kind:str,id:str,record:Record):
  if kind not in KINDS: raise HTTPException(404)
