@@ -52,3 +52,6 @@ The detailed preview contains private names and IDs; do not commit or publish it
 ## Privacy and cost
 
 The default server binds to localhost. SQLite, credentials, maps and backups remain under ignored local paths. No photo upload or external inference service is required. Public hosting is optional and not provisioned; provider charges are possible. Do not commit private data.
+
+## Excel master workbook
+See [workbook synchronization](docs/workbook.md) for read-only Drive authorization, upgrading the existing XLSX and stable-ID synchronization.

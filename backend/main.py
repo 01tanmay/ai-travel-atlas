@@ -269,5 +269,16 @@ def journey_links(record:Record):
   trip=json.loads(hit[0]);trip['visit_ids']=ids
   c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(trip),trip_id))
  return {'linked':len(ids)}
+@app.get('/api/workbook-status')
+def workbook_status():
+ from backend.drive_workbook import configured
+ return {'configured':configured() and not bool(os.getenv('ATLAS_USERNAME'))}
+@app.post('/api/workbook-sync')
+def workbook_sync():
+ if os.getenv('ATLAS_USERNAME'):raise HTTPException(403,'Workbook sync is local-only')
+ from backend.drive_workbook import synchronize
+ try:return synchronize()
+ except (ValueError,FileNotFoundError) as e:raise HTTPException(422,str(e))
+ except Exception as e:raise HTTPException(502,'Workbook synchronization failed: '+type(e).__name__)
 front=ROOT/'frontend'/'dist'
 app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')
