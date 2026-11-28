@@ -1,7 +1,8 @@
-import os, sqlite3, json
+import os, sqlite3, json, re
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 ROOT=Path(__file__).resolve().parents[1]
 DB=Path(os.environ.get('ATLAS_DB',str(ROOT/'data'/'atlas.sqlite')))
@@ -34,15 +35,35 @@ def delete(kind:str,id:str):
  with connect() as c: c.execute('DELETE FROM records WHERE id=? AND kind=?',(id,kind))
  return {'ok':True}
 @app.get('/api/photos')
-def photos():
+def photos(offset:int=0,limit:int=48,album:str=''):
  with connect() as c:
   c.execute('CREATE TABLE IF NOT EXISTS photo_evidence (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
-  rows=[json.loads(p) for (p,) in c.execute('SELECT payload FROM photo_evidence LIMIT 1000')]
-  total=c.execute('SELECT COUNT(*) FROM photo_evidence').fetchone()[0]
+  where=" WHERE instr(lower(json_extract(payload,'$.album')),lower(?))>0" if album else ''
+  args=(album,) if album else ()
+  rows=[json.loads(p) for (p,) in c.execute('SELECT payload FROM photo_evidence'+where+' ORDER BY id LIMIT ? OFFSET ?',args+(max(1,min(limit,200)),max(0,offset)))]
+  total=c.execute('SELECT COUNT(*) FROM photo_evidence'+where,args).fetchone()[0]
  return {'total':total,'items':rows}
 @app.post('/api/merge')
 def merge_records(record:Record):
  from backend.discovery import merge
  try:return merge(str(record.data.get('keep','')),str(record.data.get('remove','')))
  except ValueError as e:raise HTTPException(400,str(e))
-app.mount('/',StaticFiles(directory=ROOT/'frontend',html=True),name='frontend')
+@app.get('/api/map/world')
+def map_world():
+ p=ROOT/'frontend'/'world.geojson'
+ if not p.exists():raise HTTPException(404,'Run setup for map data')
+ return FileResponse(p,media_type='application/geo+json')
+@app.get('/api/map/regions')
+def map_regions(country:str):
+ p=ROOT/'data'/'maps'/'regions.geojson'
+ if not p.exists():raise HTTPException(404,'Run setup for region data')
+ j=json.loads(p.read_text())
+ return {'type':'FeatureCollection','features':[f for f in j['features'] if f['properties'].get('country')==country]}
+@app.get('/api/media/{name}')
+def media(name:str):
+ if not re.fullmatch(r'[a-f0-9]{64}\.(jpg|jpeg|png|webp)',name):raise HTTPException(404)
+ p=ROOT/'data'/'media'/name
+ if not p.is_file() or p.is_symlink():raise HTTPException(404)
+ return FileResponse(p)
+front=ROOT/'frontend'/'dist'
+app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')

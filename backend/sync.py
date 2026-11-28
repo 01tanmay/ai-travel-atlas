@@ -69,7 +69,7 @@ def metadata(path):
   else:raise ValueError('Expected ZIP or extracted folder')
  return count
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('source',choices=['albums','gmail','calendar','metadata']);p.add_argument('--path');p.add_argument('--model',default=os.getenv('ATLAS_MODEL','qwen2.5:3b'));p.add_argument('--limit',type=int,default=100);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('source',choices=['albums','gmail','calendar','metadata']);p.add_argument('--path');p.add_argument('--model',default=os.getenv('ATLAS_MODEL','llama3.2:3b'));p.add_argument('--limit',type=int,default=100);a=p.parse_args()
  if a.source=='metadata':print({'photo_records_added':metadata(a.path)})
  elif a.source=='albums':print(discover(read_albums(a.path),'Google Photos album',a.model))
  else:

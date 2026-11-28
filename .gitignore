@@ -11,3 +11,6 @@ token*.json
 archive_browser.html
 frontend/world.geojson
 .DS_Store
+
+frontend/node_modules/
+frontend/dist/
