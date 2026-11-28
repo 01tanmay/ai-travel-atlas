@@ -33,4 +33,16 @@ def delete(kind:str,id:str):
  if kind not in KINDS: raise HTTPException(404)
  with connect() as c: c.execute('DELETE FROM records WHERE id=? AND kind=?',(id,kind))
  return {'ok':True}
+@app.get('/api/photos')
+def photos():
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS photo_evidence (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
+  rows=[json.loads(p) for (p,) in c.execute('SELECT payload FROM photo_evidence LIMIT 1000')]
+  total=c.execute('SELECT COUNT(*) FROM photo_evidence').fetchone()[0]
+ return {'total':total,'items':rows}
+@app.post('/api/merge')
+def merge_records(record:Record):
+ from backend.discovery import merge
+ try:return merge(str(record.data.get('keep','')),str(record.data.get('remove','')))
+ except ValueError as e:raise HTTPException(400,str(e))
 app.mount('/',StaticFiles(directory=ROOT/'frontend',html=True),name='frontend')
