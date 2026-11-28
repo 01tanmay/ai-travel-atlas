@@ -32,13 +32,13 @@ def suggest(rows):
   if day:valid.append((day,{**r,'visit_end':str(last)}))
  valid.sort(key=lambda x:x[0]);groups=[]
  for day,r in valid:
-  if groups and groups[-1][-1][1]['country']==r['country'] and (day-max(date.fromisoformat(x['visit_end']) for _,x in groups[-1])).days<=3 and (day-groups[-1][0][0]).days<=14:groups[-1].append((day,r))
+  if groups and (day-max(date.fromisoformat(x['visit_end']) for _,x in groups[-1])).days<=3 and (day-groups[-1][0][0]).days<=14:groups[-1].append((day,r))
   else:groups.append([(day,r)])
  out=[]
  for g in groups:
   ids=[r['id'] for _,r in g];names=list(dict.fromkeys(r['name'] for _,r in g))
   if len(names)<2:continue
-  out.append(dict(id='journey-'+hashlib.sha256('|'.join(sorted(ids)).encode()).hexdigest()[:20],name=' · '.join(names),country=g[0][1]['country'],start=str(g[0][0]),end=max(r['visit_end'] for _,r in g),itinerary=' → '.join(names),visit_ids=ids,notes='Suggested from confirmed visits close in date; verify before saving.'))
+  out.append(dict(id='journey-'+hashlib.sha256('|'.join(sorted(ids)).encode()).hexdigest()[:20],name=' · '.join(names),country=g[0][1]['country'],countries=list(dict.fromkeys(r['country'] for _,r in g)),start=str(g[0][0]),end=max(r['visit_end'] for _,r in g),itinerary=' → '.join(names),visit_ids=ids,notes='Suggested from confirmed visits close in date, including possible cross-border travel; verify before saving.'))
  return out
 def matching_photos(trip,photos):
  start,end=iso(trip.get('start')),iso(trip.get('end'))

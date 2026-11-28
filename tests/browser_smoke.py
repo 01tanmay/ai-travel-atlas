@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
    page.set_viewport_size({'width':390,'height':844})
    page.get_by_role('button',name='Home',exact=True).click()
    page.get_by_text('Your travel journal',exact=True).wait_for()
+   page.wait_for_timeout(350)
    assert not errors,errors
    browser.close()
  finally:

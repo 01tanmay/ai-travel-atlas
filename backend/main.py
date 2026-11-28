@@ -208,14 +208,13 @@ def export_excel():
  return Response(out.getvalue(),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="travelatlas.xlsx"'})
 @app.post('/api/undo-merge')
 def undo_merge(record:Record):
- i=record.data.get('id')
- with connect() as c:
-  c.execute('CREATE TABLE IF NOT EXISTS merge_archive (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
-  hit=c.execute('SELECT payload FROM merge_archive WHERE id=?',(i,)).fetchone()
-  if not hit:raise HTTPException(404,'Archived candidate missing')
-  if c.execute('SELECT 1 FROM records WHERE id=?',(i,)).fetchone():raise HTTPException(409,'ID already exists')
-  c.execute("INSERT INTO records VALUES (?,'visits',?)",(i,hit[0]));c.execute('DELETE FROM merge_archive WHERE id=?',(i,))
- return {'ok':True}
+ from backend.merge_journal import undo
+ try:
+  with connect() as c:
+   c.execute('BEGIN IMMEDIATE')
+   return undo(c,record.data.get('id'))
+ except LookupError as e:raise HTTPException(404,str(e))
+ except ValueError as e:raise HTTPException(409,str(e))
 @app.get('/api/merged')
 def merged_records():
  with connect() as c:
@@ -244,12 +243,53 @@ def merge_safe():
     a,b=rows[pair['keep']],rows[pair['remove']]
     if b.get('status')!='Check' or not same_visit(a,b):continue
     original=c.execute('SELECT payload FROM records WHERE id=?',(b['id'],)).fetchone()[0]
+    before=c.execute('SELECT payload FROM records WHERE id=?',(a['id'],)).fetchone()[0]
     c.execute('INSERT OR IGNORE INTO merge_archive VALUES (?,?)',(b['id'],original))
     a['evidence']=list(dict.fromkeys((a.get('evidence') or [])+(b.get('evidence') or [])+[str(b.get('source',''))+': '+str(b.get('notes',''))]))
     for f in ('country','region','year','when'):
      if not a.get(f):a[f]=b.get(f)
-    c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps({k:v for k,v in a.items() if k!='id'}),a['id']))
+    from backend.merge_journal import log_merge
+    after=json.dumps({k:v for k,v in a.items() if k!='id'})
+    log_merge(c,a['id'],b['id'],before,after)
+    c.execute('UPDATE records SET payload=? WHERE id=?',(after,a['id']))
     c.execute('DELETE FROM records WHERE id=?',(b['id'],));del rows[b['id']];merged+=1
  return {'merged':merged}
+@app.post('/api/bulk-geography')
+def bulk_geography(record:Record):
+ from backend.normalize import normalize
+ from backend.validation import validate
+ ids=record.data.get('ids');patch=record.data.get('patch')
+ if not isinstance(ids,list) or not ids or len(ids)>1000 or not all(isinstance(i,str) for i in ids):raise HTTPException(422,'Invalid selection')
+ if not isinstance(patch,dict) or not patch or any(k not in ('country','region') or not isinstance(v,str) for k,v in patch.items()):raise HTTPException(422,'Invalid geography patch')
+ with connect() as c:
+  c.execute('BEGIN IMMEDIATE')
+  changes=[]
+  for i in dict.fromkeys(ids):
+   hit=c.execute("SELECT payload FROM records WHERE id=? AND kind='visits'",(i,)).fetchone()
+   if not hit:raise HTTPException(404,'Visit missing')
+   r=json.loads(hit[0])
+   if r.get('status')!='Check':raise HTTPException(422,'Only pending discoveries can be bulk edited')
+   if any(r.get(k)!=v for k,v in patch.items()):
+    for f in ('latitude','longitude','coordinate_source'):r.pop(f,None)
+   try:r=validate('visits',normalize({**r,**patch}))
+   except ValueError as e:raise HTTPException(422,str(e))
+   changes.append((json.dumps(r),i))
+  c.executemany('UPDATE records SET payload=? WHERE id=?',changes)
+ return {'updated':len(changes)}
+@app.post('/api/journey-links')
+def journey_links(record:Record):
+ trip_id=record.data.get('trip_id');ids=record.data.get('ids')
+ if not isinstance(trip_id,str) or not isinstance(ids,list) or not all(isinstance(i,str) for i in ids):raise HTTPException(422,'Invalid links')
+ with connect() as c:
+  c.execute('BEGIN IMMEDIATE')
+  hit=c.execute("SELECT payload FROM records WHERE id=? AND kind='trips'",(trip_id,)).fetchone()
+  if not hit:raise HTTPException(404,'Journey missing')
+  ids=list(dict.fromkeys(ids))
+  for i in ids:
+   v=c.execute("SELECT payload FROM records WHERE id=? AND kind='visits'",(i,)).fetchone()
+   if not v or json.loads(v[0]).get('status') not in ('Visited','Recorded'):raise HTTPException(422,'Only confirmed visits can be linked')
+  trip=json.loads(hit[0]);trip['visit_ids']=ids
+  c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(trip),trip_id))
+ return {'linked':len(ids)}
 front=ROOT/'frontend'/'dist'
 app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')

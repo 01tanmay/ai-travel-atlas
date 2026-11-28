@@ -67,9 +67,12 @@ def discover(items,source,model):
 def merge(keep,remove):
  if keep==remove:raise ValueError('Choose different records')
  with connect() as c:
+  c.execute('BEGIN IMMEDIATE')
   rows={i:json.loads(p) for i,p in c.execute("SELECT id,payload FROM records WHERE kind='visits' AND id IN (?,?)",(keep,remove))}
   if len(rows)!=2:raise ValueError('Record missing')
   a,b=rows[keep],rows[remove]
+  before=c.execute('SELECT payload FROM records WHERE id=?',(keep,)).fetchone()[0]
+  original_removed=c.execute('SELECT payload FROM records WHERE id=?',(remove,)).fetchone()[0]
   if a.get('status') not in ('Check','Visited','Recorded'):raise ValueError('Choose an active visit')
   from backend.dedup import canonical,compatible
   a,b=normalize(a),normalize(b)
@@ -80,11 +83,14 @@ def merge(keep,remove):
   aa,ab=visit_dates(a);ba,bb=visit_dates(b)
   if aa and ba and (ab<ba or bb<aa):raise ValueError('Visit dates conflict')
   c.execute('CREATE TABLE IF NOT EXISTS merge_archive (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
-  c.execute('INSERT OR IGNORE INTO merge_archive VALUES (?,?)',(remove,json.dumps(b)))
+  c.execute('INSERT OR IGNORE INTO merge_archive VALUES (?,?)',(remove,original_removed))
   if b.get('status')!='Check':raise ValueError('Only a candidate can be merged away')
   a['evidence']=list(dict.fromkeys(a.get('evidence',[])+b.get('evidence',[])+[str(b.get('source',''))+': '+str(b.get('notes',''))]))
   for k in ('country','region','year','when'):
    if not a.get(k):a[k]=b.get(k)
-  c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(a),keep))
+  from backend.merge_journal import log_merge
+  after=json.dumps(a)
+  log_merge(c,keep,remove,before,after)
+  c.execute('UPDATE records SET payload=? WHERE id=?',(after,keep))
   c.execute('DELETE FROM records WHERE id=?',(remove,))
  return {'ok':True}

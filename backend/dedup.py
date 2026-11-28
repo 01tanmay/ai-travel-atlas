@@ -41,9 +41,14 @@ def review(rows):
      safe.append({'keep':a['id'],'remove':b['id'],'name':a['name']});used.update([a['id'],b['id']]);break
  similar=[]
  names=sorted(groups)
+ # Bound fuzzy work for large libraries; exact alias groups remain complete.
+ buckets={}
+ for name in names:buckets.setdefault(name[:2],[]).append(name)
  for i,a in enumerate(names):
   if len(a)<5:continue
-  for b in names[i+1:]:
+  if len(similar)>=100:break
+  for b in buckets.get(a[:2],[]):
+   if b<=a:continue
    if len(b)<5 or abs(len(a)-len(b))>3 or a[0]!=b[0]:continue
    if SequenceMatcher(None,a,b).ratio()<.87:continue
    if not any(r['status']=='Check' for r in groups[a]+groups[b]):continue
