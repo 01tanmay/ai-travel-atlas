@@ -228,32 +228,10 @@ def duplicates():
  return review([enrich(r) for r in records('visits')])
 @app.post('/api/merge-safe')
 def merge_safe():
- from backend.dedup import review,same_visit
- from backend.geo import enrich
- merged=0
- # One transaction; re-evaluate current records rather than trusting stale client IDs.
+ from backend.reconciliation import apply
  with connect() as c:
   c.execute('BEGIN IMMEDIATE')
-  c.execute('CREATE TABLE IF NOT EXISTS merge_archive (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
-  rows={i:dict(enrich(json.loads(p)),id=i) for i,p in c.execute("SELECT id,payload FROM records WHERE kind='visits'")}
-  while True:
-   pairs=review(list(rows.values()))['safe']
-   if not pairs:break
-   for pair in pairs:
-    a,b=rows[pair['keep']],rows[pair['remove']]
-    if b.get('status')!='Check' or not same_visit(a,b):continue
-    original=c.execute('SELECT payload FROM records WHERE id=?',(b['id'],)).fetchone()[0]
-    before=c.execute('SELECT payload FROM records WHERE id=?',(a['id'],)).fetchone()[0]
-    c.execute('INSERT OR IGNORE INTO merge_archive VALUES (?,?)',(b['id'],original))
-    a['evidence']=list(dict.fromkeys((a.get('evidence') or [])+(b.get('evidence') or [])+[str(b.get('source',''))+': '+str(b.get('notes',''))]))
-    for f in ('country','region','year','when'):
-     if not a.get(f):a[f]=b.get(f)
-    from backend.merge_journal import log_merge
-    after=json.dumps({k:v for k,v in a.items() if k!='id'})
-    log_merge(c,a['id'],b['id'],before,after)
-    c.execute('UPDATE records SET payload=? WHERE id=?',(after,a['id']))
-    c.execute('DELETE FROM records WHERE id=?',(b['id'],));del rows[b['id']];merged+=1
- return {'merged':merged}
+  return apply(c,normalize=False)
 @app.post('/api/bulk-geography')
 def bulk_geography(record:Record):
  from backend.normalize import normalize

@@ -1,16 +1,9 @@
-# Private deployment (release candidate)
-Local usage is unchanged: bash scripts/update.sh. No cloud account is required.
-For a separate private workspace, build the Docker image and use a different persistent
-volume and credentials for each instance. This is instance isolation, not shared
-multi-user SaaS. Put the instance behind HTTPS before exposing it externally.
-Set ATLAS_USERNAME and a unique ATLAS_PASSWORD of at least 16 characters.
-Bind the published port to loopback, e.g. 127.0.0.1:8000:8000.
-Mount a writable data volume at /app/data (UID 10001). Copy the optional geographic
-data into the volume and mount world.geojson at /app/frontend/world.geojson.
-Google synchronization is deliberately disabled for authenticated deployment; use
-the existing local personal instance for Google OAuth. Do not copy OAuth credentials
-or personal data into a container image. Back up the volume before migrations.
-No hosting is provisioned by this repository. Hosting providers may charge; verify
-their terms before deploying. The image does not include a managed TLS proxy.
+# Private deployment
 
-Photo uploads and image serving are disabled. Existing local image files are not deleted automatically. Album titles remain text evidence.
+Local usage is preferred and needs no cloud account: `bash scripts/update.sh`.
+
+Docker supports one private workspace per instance, not shared multi-user SaaS. Build the image, supply ATLAS_USERNAME and ATLAS_PASSWORD (at least 16 characters), and mount a writable persistent volume at /app/data (UID 10001). Bind published ports to loopback, for example 127.0.0.1:8000:8000. Use HTTPS through a separately configured proxy before exposing externally.
+
+Mount prepared world.geojson at /app/frontend/world.geojson and geographic datasets under /app/data/maps. Google synchronization is disabled in authenticated deployments. Do not copy OAuth credentials or private data into images. Back up SQLite before changes.
+
+Photo storage and serving are disabled. No hosting is provisioned. External providers may charge; verify their terms before using them.
