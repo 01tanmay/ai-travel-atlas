@@ -1,0 +1,9 @@
+data
+.venv
+.git
+frontend/node_modules
+frontend/dist
+*.sqlite*
+*.xlsx
+*.zip
+.env*

@@ -31,6 +31,9 @@ os.chmod(p,0o600)
 print('Private database backup:',p)
 PY
 fi
+if ! .venv/bin/python -c 'import PIL, googleapiclient, google_auth_oauthlib, httpx' >/dev/null 2>&1; then
+  bash scripts/setup.sh
+fi
 bash scripts/verify.sh
 
 echo '[4/4] Starting TravelAtlas'

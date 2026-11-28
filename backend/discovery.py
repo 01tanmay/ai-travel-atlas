@@ -16,8 +16,8 @@ def ingest(rows):
   for row in rows:
    if not isinstance(row,dict) or not isinstance(row.get('name'),str) or not row['name'].strip(): continue
    d={k:str(row.get(k) or '')[:500] for k in ('name','country','region','year','when','notes','source')}
-   d=normalize(d)
    d['status']='Check'
+   d=normalize(d)
    evidence=d['source']+': '+d['notes']
    matches=[(i,x) for i,x in existing if norm(x.get('name'))==norm(d['name']) and norm(x.get('country'))==norm(d['country']) and year_of(x) and year_of(x)==year_of(d) and (not x.get('region') or not d['region'] or norm(x['region'])==norm(d['region']))]
    # Same year may contain repeat journeys; link evidence only if dates agree.
@@ -70,6 +70,13 @@ def merge(keep,remove):
   rows={i:json.loads(p) for i,p in c.execute("SELECT id,payload FROM records WHERE kind='visits' AND id IN (?,?)",(keep,remove))}
   if len(rows)!=2:raise ValueError('Record missing')
   a,b=rows[keep],rows[remove]
+  if a.get('status') not in ('Check','Visited','Recorded'):raise ValueError('Choose an active visit')
+  if a.get('country') and b.get('country') and norm(a['country'])!=norm(b['country']):raise ValueError('Countries conflict')
+  from backend.journeys import visit_dates
+  aa,ab=visit_dates(a);ba,bb=visit_dates(b)
+  if aa and ba and (ab<ba or bb<aa):raise ValueError('Visit dates conflict')
+  c.execute('CREATE TABLE IF NOT EXISTS merge_archive (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
+  c.execute('INSERT OR IGNORE INTO merge_archive VALUES (?,?)',(remove,json.dumps(b)))
   if b.get('status')!='Check':raise ValueError('Only a candidate can be merged away')
   a['evidence']=list(dict.fromkeys(a.get('evidence',[])+b.get('evidence',[])+[str(b.get('source',''))+': '+str(b.get('notes',''))]))
   for k in ('country','region','year','when'):
