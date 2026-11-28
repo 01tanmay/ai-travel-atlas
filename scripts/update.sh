@@ -29,9 +29,11 @@ with sqlite3.connect('data/atlas.sqlite') as source, sqlite3.connect(p) as targe
     source.backup(target)
 os.chmod(p,0o600)
 print('Private database backup:',p)
+for old in sorted(p.parent.glob('atlas-*.sqlite'),key=lambda x:x.stat().st_mtime,reverse=True)[10:]:
+    old.unlink()
 PY
 fi
-if ! .venv/bin/python -c 'import googleapiclient, google_auth_oauthlib, httpx' >/dev/null 2>&1; then
+if ! .venv/bin/python -c 'import googleapiclient, google_auth_oauthlib, httpx, pycountry' >/dev/null 2>&1; then
   bash scripts/setup.sh
 fi
 bash scripts/verify.sh

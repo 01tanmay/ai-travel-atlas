@@ -38,8 +38,9 @@ def state():
 def put(kind:str,id:str,record:Record):
  if kind not in KINDS: raise HTTPException(404)
  from backend.normalize import normalize
- d=normalize(record.data); d.pop('id',None)
- if not str(d.get('name','')).strip(): raise HTTPException(422,'Name required')
+ from backend.validation import validate
+ try:d=validate(kind,normalize(record.data))
+ except ValueError as e:raise HTTPException(422,str(e))
  with connect() as c:
   existing=c.execute('SELECT kind FROM records WHERE id=?',(id,)).fetchone()
   if existing and existing[0]!=kind: raise HTTPException(409,'Record kind mismatch')
@@ -48,7 +49,10 @@ def put(kind:str,id:str,record:Record):
 @app.delete('/api/{kind}/{id}')
 def delete(kind:str,id:str):
  if kind not in KINDS: raise HTTPException(404)
- with connect() as c: c.execute('DELETE FROM records WHERE id=? AND kind=?',(id,kind))
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY,kind TEXT,payload TEXT)')
+  c.execute('INSERT OR REPLACE INTO trash SELECT id,kind,payload FROM records WHERE id=? AND kind=?',(id,kind))
+  c.execute('DELETE FROM records WHERE id=? AND kind=?',(id,kind))
  return {'ok':True}
 @app.post('/api/merge')
 def merge_records(record:Record):
@@ -126,5 +130,97 @@ def journey_detail(trip_id:str):
  t=next((r for r in records('trips') if r['id']==trip_id),None)
  if not t:raise HTTPException(404)
  return {'trip':t,'visits':[r for r in records('visits') if r['id'] in (t.get('visit_ids') or [])]}
+@app.post('/api/bulk-confirm')
+def bulk_confirm(record:Record):
+ ids=record.data.get('ids')
+ if not isinstance(ids,list) or not ids or len(ids)>1000 or not all(isinstance(i,str) for i in ids):raise HTTPException(422,'Invalid selection')
+ ids=list(dict.fromkeys(ids))
+ from backend.geo import enrich
+ with connect() as c:
+  rows=[]
+  for i in ids:
+   hit=c.execute("SELECT payload FROM records WHERE id=? AND kind='visits'",(i,)).fetchone()
+   if not hit:raise HTTPException(404,'Visit missing')
+   r=enrich(json.loads(hit[0]))
+   if r.get('status')!='Check' or not r.get('country'):raise HTTPException(422,'Every candidate requires a country and pending status')
+   r['status']='Visited';rows.append((json.dumps(r),i))
+  c.executemany('UPDATE records SET payload=? WHERE id=?',rows)
+ return {'confirmed':len(rows)}
+@app.get('/api/export')
+def export_records():
+ from fastapi.responses import JSONResponse
+ with connect() as c:
+  out={k:[] for k in KINDS}
+  for i,k,p in c.execute('SELECT id,kind,payload FROM records'):
+   if k in out:out[k].append(dict(json.loads(p),id=i))
+ return JSONResponse({'schema':1,**out},headers={'Content-Disposition':'attachment; filename="travelatlas-records.json"'})
+@app.post('/api/restore')
+def restore_records(record:Record):
+ from backend.validation import validate
+ from backend.normalize import normalize
+ if record.data.get('schema')!=1:raise HTTPException(422,'Unsupported backup schema')
+ rows=[]
+ for k in KINDS:
+  items=record.data.get(k,[])
+  if not isinstance(items,list):raise HTTPException(422,'Invalid backup')
+  for r in items:
+   if not isinstance(r,dict) or not isinstance(r.get('id'),str) or not r['id']:raise HTTPException(422,'Invalid record')
+   try:payload=validate(k,normalize(r))
+   except ValueError as e:raise HTTPException(422,str(e))
+   rows.append((r['id'],k,json.dumps(payload)))
+ with connect() as c:
+  before=c.total_changes
+  c.executemany('INSERT OR IGNORE INTO records VALUES (?,?,?)',rows)
+  added=c.total_changes-before
+ return {'added':added,'skipped':len(rows)-added}
+@app.get('/api/trash')
+def trash_records():
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY,kind TEXT,payload TEXT)')
+  return [{'id':i,'kind':k,'name':json.loads(p).get('name')} for i,k,p in c.execute('SELECT id,kind,payload FROM trash')]
+@app.post('/api/restore-deleted')
+def restore_deleted(record:Record):
+ i=record.data.get('id')
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY,kind TEXT,payload TEXT)')
+  r=c.execute('SELECT id,kind,payload FROM trash WHERE id=?',(i,)).fetchone()
+  if not r:raise HTTPException(404,'Deleted record missing')
+  if c.execute('SELECT 1 FROM records WHERE id=?',(i,)).fetchone():raise HTTPException(409,'ID already exists')
+  c.execute('INSERT INTO records VALUES (?,?,?)',r);c.execute('DELETE FROM trash WHERE id=?',(i,))
+ return {'ok':True}
+@app.get('/api/export-excel')
+def export_excel():
+ from openpyxl import Workbook
+ from fastapi.responses import Response
+ from io import BytesIO
+ w=Workbook();w.remove(w.active)
+ fields={'visits':['year','when','country','region','name','status','companions','cost','notes','source'],'goals':['collection','name','city','country','region','status','when','notes'],'trips':['name','country','start','end','status','companions','itinerary','notes']}
+ for k,title in [('visits','Travel History'),('goals','Travel Goals'),('trips','Journeys')]:
+  sheet=w.create_sheet(title);sheet.append(fields[k])
+  for r in records(k):
+   values=[]
+   for f in fields[k]:
+    v=r.get(f)
+    if isinstance(v,str) and v.startswith(('=','+','-','@')):v="'"+v
+    values.append(v if isinstance(v,(str,int,float,bool,type(None))) else json.dumps(v))
+   sheet.append(values)
+ out=BytesIO();w.save(out)
+ return Response(out.getvalue(),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="travelatlas.xlsx"'})
+@app.post('/api/undo-merge')
+def undo_merge(record:Record):
+ i=record.data.get('id')
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS merge_archive (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
+  hit=c.execute('SELECT payload FROM merge_archive WHERE id=?',(i,)).fetchone()
+  if not hit:raise HTTPException(404,'Archived candidate missing')
+  if c.execute('SELECT 1 FROM records WHERE id=?',(i,)).fetchone():raise HTTPException(409,'ID already exists')
+  c.execute("INSERT INTO records VALUES (?,'visits',?)",(i,hit[0]));c.execute('DELETE FROM merge_archive WHERE id=?',(i,))
+ return {'ok':True}
+@app.get('/api/merged')
+def merged_records():
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS merge_archive (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
+  return [{'id':i,'name':json.loads(p).get('name')} for i,p in c.execute('SELECT id,payload FROM merge_archive')]
+
 front=ROOT/'frontend'/'dist'
 app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')

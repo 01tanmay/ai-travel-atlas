@@ -16,4 +16,7 @@ jobs:
       - run: npm install --no-audit --no-fund && npm run build
         working-directory: frontend
       - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: |
+          curl --fail --location --retry 2 https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson -o /tmp/world.json
+          python -c "import json; p=json.load(open('/tmp/world.json')); [f.update(properties={'name':f['properties'].get('ADMIN',f['properties'].get('NAME'))}) for f in p['features']]; json.dump(p,open('frontend/world.geojson','w'))"
       - run: python tests/browser_smoke.py

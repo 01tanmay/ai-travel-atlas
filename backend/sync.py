@@ -21,17 +21,29 @@ def google(allow_interactive=True):
  return build('gmail','v1',credentials=c),build('calendar','v3',credentials=c)
 def gmail_items(s,limit):
  out=[];token=None
+ from backend.main import connect
+ from backend.intelligence import fingerprint
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS processed_evidence (id TEXT PRIMARY KEY)');seen={r[0] for r in c.execute('SELECT id FROM processed_evidence')}
+
  while len(out)<limit:
   r=s.users().messages().list(userId='me',q='{subject:"booking confirmation" subject:"e-ticket" subject:"boarding pass" subject:"train ticket" subject:"hotel booking" subject:"itinerary" subject:"flight confirmation" subject:"reservation" subject:"ticket confirmation" subject:"travel booking"} -category:promotions',maxResults=min(100,limit-len(out)),pageToken=token).execute()
   for m in r.get('messages',[]):
    x=s.users().messages().get(userId='me',id=m['id'],format='full',fields='id,snippet,payload(headers)').execute()
    h={v['name']:v['value'] for v in x.get('payload',{}).get('headers',[])}
-   out.append('Gmail '+m['id']+' | '+h.get('Subject','')+' | '+'Message sent date (not travel date): '+h.get('Date','')+' | '+str(x.get('snippet',''))[:1000])
+   item='Gmail '+m['id']+' | '+h.get('Subject','')+' | '+'Message sent date (not travel date): '+h.get('Date','')+' | '+str(x.get('snippet',''))[:1000]
+   if fingerprint('gmail',item) not in seen:out.append(item)
+   if len(out)>=limit:break
   token=r.get('nextPageToken')
   if not token:break
  return out
 def calendar_items(s,limit):
  out=[];token=None
+ from backend.main import connect
+ from backend.intelligence import fingerprint
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS processed_evidence (id TEXT PRIMARY KEY)');seen={r[0] for r in c.execute('SELECT id FROM processed_evidence')}
+
  while len(out)<limit:
   r=s.events().list(calendarId='primary',timeMin='2000-01-01T00:00:00Z',singleEvents=True,orderBy='startTime',maxResults=min(250,limit-len(out)),pageToken=token).execute()
   for x in r.get('items',[]):
@@ -39,7 +51,9 @@ def calendar_items(s,limit):
    title=x.get('summary','');loc=x.get('location','')
    if not re.search(r'\b(trip|flight|hotel|train|vacation|travel|tour|trek|boarding|check.in|holiday|itinerary)\b',title,re.I):continue
    if re.search(r'\b(meeting|office|standup|interview|training|appointment|scrum)\b',title,re.I):continue
-   out.append('Calendar '+x['id']+' | '+title+' | '+loc+' | '+str(x.get('start',{}))+' | '+str(x.get('end',{})))
+   item='Calendar '+x['id']+' | '+title+' | '+loc+' | '+str(x.get('start',{}))+' | '+str(x.get('end',{}))
+   if fingerprint('calendar',item) not in seen:out.append(item)
+   if len(out)>=limit:break
   token=r.get('nextPageToken')
   if not token:break
  return out
@@ -74,9 +88,8 @@ def metadata(path):
   else:raise ValueError('Expected ZIP or extracted folder')
  return count
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('source',choices=['albums','gmail','calendar','metadata']);p.add_argument('--path');p.add_argument('--model',default=os.getenv('ATLAS_MODEL','llama3.2:3b'));p.add_argument('--limit',type=int,default=100);a=p.parse_args()
- if a.source=='metadata':print({'photo_records_added':metadata(a.path)})
- elif a.source=='albums':print(discover(read_albums(a.path),'Google Photos album',a.model))
+ p=argparse.ArgumentParser();p.add_argument('source',choices=['albums','gmail','calendar']);p.add_argument('--path');p.add_argument('--model',default=os.getenv('ATLAS_MODEL','llama3.2:3b'));p.add_argument('--limit',type=int,default=100);a=p.parse_args()
+ if a.source=='albums':print(discover(read_albums(a.path),'Google Photos album',a.model))
  else:
   g,c=google();items=gmail_items(g,a.limit) if a.source=='gmail' else calendar_items(c,a.limit)
   print(discover(items,a.source,a.model))

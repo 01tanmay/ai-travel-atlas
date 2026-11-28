@@ -18,8 +18,10 @@ def normalize(row):
   match=re.fullmatch(r'(.+?)\s*[_’\x27]\s*(\d{2}|\d{4})\s*',name)
   if match:
    y=int(match[2]);y=y+2000 if y<100 else y
-   if 2000<=y<=2026 and (not d.get('year') or str(d['year'])==str(y)):
+   if 2000<=y<=__import__('datetime').date.today().year and (not d.get('year') or str(d['year'])==str(y)):
     d.setdefault('original_album_title',name);d['name']=match[1].strip();d['year']=str(y)
+ regions={'orissa':'Odisha','uttaranchal':'Uttarakhand','pondicherry':'Puducherry','jammu and kashmir':'Jammu and Kashmir'}
+ if key(d.get('region')) in regions:d['region']=regions[key(d['region'])]
  n=key(d.get('name'))
  if n in NAMES:d['name']=NAMES[n]
  return d

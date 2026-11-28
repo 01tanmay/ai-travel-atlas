@@ -21,7 +21,7 @@ def ingest(rows):
    evidence=d['source']+': '+d['notes']
    matches=[(i,x) for i,x in existing if norm(x.get('name'))==norm(d['name']) and norm(x.get('country'))==norm(d['country']) and year_of(x) and year_of(x)==year_of(d) and (not x.get('region') or not d['region'] or norm(x['region'])==norm(d['region']))]
    # Same year may contain repeat journeys; link evidence only if dates agree.
-   exact=[(i,x) for i,x in matches if x.get('status') in ('Check','Visited','Recorded') and ((d['when'] and norm(x.get('when'))==norm(d['when'])) or (exact_key(d) is not None and exact_key(d)==exact_key(x)))]
+   exact=[(i,x) for i,x in matches if x.get('status') in ('Check','Visited','Recorded') and (exact_key(d) is not None and exact_key(d)==exact_key(x))]
    if len(exact)==1:
     i,x=exact[0]; ev=x.get('evidence',[])
     if evidence not in ev: x['evidence']=ev+[evidence];c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(x),i))
@@ -43,7 +43,7 @@ def classify(items,model):
   if not isinstance(x,dict):continue
   i=x.get('input_id')
   if isinstance(i,str) and i.isdecimal():i=int(i)
-  if type(i) is int and 0<=i<len(items) and isinstance(x.get('name'),str) and x['name'].strip():
+  if type(i) is int and 0<=i<len(items) and isinstance(x.get('name'),str) and x['name'].strip() and all(isinstance(x.get(k,''),(str,int,type(None))) for k in ('country','region','year','when')):
    rows.append(dict(x,notes=items[i]))
  return rows
 def discover(items,source,model):
@@ -71,6 +71,7 @@ def merge(keep,remove):
   if len(rows)!=2:raise ValueError('Record missing')
   a,b=rows[keep],rows[remove]
   if a.get('status') not in ('Check','Visited','Recorded'):raise ValueError('Choose an active visit')
+  if norm(a.get('name'))!=norm(b.get('name')):raise ValueError('Destination names conflict; normalize or edit before merging')
   if a.get('country') and b.get('country') and norm(a['country'])!=norm(b['country']):raise ValueError('Countries conflict')
   from backend.journeys import visit_dates
   aa,ab=visit_dates(a);ba,bb=visit_dates(b)

@@ -8,7 +8,9 @@ import re,calendar
 def visit_dates(r):
  """Conservative parsing: never invent a missing year, month or cross-month range."""
  start=iso(r.get('start')) or iso(r.get('when'))
- if start:return start,iso(r.get('end')) or start
+ if start:
+  end=iso(r.get('end')) or start
+  return (start,end) if end>=start else (None,None)
  y=str(r.get('year') or '')
  if not re.fullmatch(r'\d{4}',y):return None,None
  text=str(r.get('when') or '').strip().lower()
@@ -30,7 +32,7 @@ def suggest(rows):
   if day:valid.append((day,{**r,'visit_end':str(last)}))
  valid.sort(key=lambda x:x[0]);groups=[]
  for day,r in valid:
-  if groups and groups[-1][-1][1]['country']==r['country'] and (day-date.fromisoformat(groups[-1][-1][1]['visit_end'])).days<=3 and (day-groups[-1][0][0]).days<=14:groups[-1].append((day,r))
+  if groups and groups[-1][-1][1]['country']==r['country'] and (day-max(date.fromisoformat(x['visit_end']) for _,x in groups[-1])).days<=3 and (day-groups[-1][0][0]).days<=14:groups[-1].append((day,r))
   else:groups.append([(day,r)])
  out=[]
  for g in groups:
