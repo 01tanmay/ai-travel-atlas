@@ -24,11 +24,14 @@ def records(kind):
 class Record(BaseModel):
  data:dict
 @app.get('/api/state')
-def state(): return {k:records(k) for k in KINDS}
+def state():
+ from backend.normalize import normalize
+ return {k:[normalize(r) for r in records(k)] for k in KINDS}
 @app.put('/api/{kind}/{id}')
 def put(kind:str,id:str,record:Record):
  if kind not in KINDS: raise HTTPException(404)
- d=record.data.copy(); d.pop('id',None)
+ from backend.normalize import normalize
+ d=normalize(record.data); d.pop('id',None)
  if not str(d.get('name','')).strip(): raise HTTPException(422,'Name required')
  with connect() as c:
   existing=c.execute('SELECT kind FROM records WHERE id=?',(id,)).fetchone()
@@ -71,5 +74,33 @@ def media(name:str):
  p=ROOT/'data'/'media'/name
  if not p.is_file() or p.is_symlink():raise HTTPException(404)
  return FileResponse(p)
+@app.post('/api/reconcile')
+def reconcile_records():
+ from backend.normalize import reconcile
+ return reconcile()
+@app.get('/api/health')
+def health():return {'status':'ok'}
+@app.get('/api/integrations')
+def integrations():
+ return {'google_authorized':(ROOT/'data'/'google-token.json').is_file(),'album_available':(Path.home()/'Downloads'/'Takeout'/'archive_browser.html').is_file()}
+@app.post('/api/synchronize')
+def synchronize(record:Record):
+ from backend.sync import google,gmail_items,calendar_items
+ from backend.discovery import discover
+ from backend.import_albums import read_albums
+ source=record.data.get('source')
+ if source not in ('gmail','calendar','albums'):raise HTTPException(400,'Unknown source')
+ try:
+  if source=='albums':
+   p=Path.home()/'Downloads'/'Takeout'/'archive_browser.html'
+   if not p.is_file():raise HTTPException(404,'Album index not found')
+   items=read_albums(p)
+  else:
+   if not (ROOT/'data'/'google-token.json').is_file():raise HTTPException(409,'Authorize Google locally first')
+   g,c=google(allow_interactive=False)
+   items=gmail_items(g,100) if source=='gmail' else calendar_items(c,100)
+  return discover(items,'Google Photos album' if source=='albums' else source,'llama3.2:3b')
+ except HTTPException:raise
+ except Exception as e:raise HTTPException(502,'Synchronization failed: '+type(e).__name__)
 front=ROOT/'frontend'/'dist'
 app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')

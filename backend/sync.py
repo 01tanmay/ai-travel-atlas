@@ -4,7 +4,7 @@ from pathlib import Path
 from backend.discovery import discover,ingest
 from backend.import_albums import read_albums
 SCOPES=['https://www.googleapis.com/auth/gmail.readonly','https://www.googleapis.com/auth/calendar.readonly']
-def google():
+def google(allow_interactive=True):
  from google.oauth2.credentials import Credentials
  from google.auth.transport.requests import Request
  from google_auth_oauthlib.flow import InstalledAppFlow
@@ -13,6 +13,7 @@ def google():
  c=Credentials.from_authorized_user_file(str(p),SCOPES) if p.exists() else None
  if c and c.expired and c.refresh_token:c.refresh(Request())
  if not c or not c.valid:
+  if not allow_interactive:raise ValueError('Google authorization required')
   credentials=Path('data/credentials.json')
   if not credentials.is_file():raise SystemExit('Missing data/credentials.json. Copy your desktop OAuth client file into this private directory, then retry.')
   c=InstalledAppFlow.from_client_secrets_file(str(credentials),SCOPES).run_local_server(port=0)
@@ -36,7 +37,7 @@ def calendar_items(s,limit):
   for x in r.get('items',[]):
    if x.get('status')=='cancelled':continue
    title=x.get('summary','');loc=x.get('location','')
-   if not loc and not any(k in title.lower() for k in ('trip','flight','hotel','train','vacation','travel','tour','trek')):continue
+   if not any(k in title.lower() for k in ('trip','flight','hotel','train','vacation','travel','tour','trek')):continue
    out.append('Calendar '+x['id']+' | '+title+' | '+loc+' | '+str(x.get('start',{}))+' | '+str(x.get('end',{})))
   token=r.get('nextPageToken')
   if not token:break

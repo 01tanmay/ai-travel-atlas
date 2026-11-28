@@ -2,6 +2,7 @@
 import json,re,hashlib,urllib.request
 from pathlib import Path
 from backend.main import connect
+from backend.normalize import normalize
 def norm(s):
  return re.sub(r'[^\w]+',' ',str(s or '').casefold()).strip()
 def year_of(d):
@@ -10,10 +11,11 @@ def year_of(d):
 def ingest(rows):
  added=matched=0
  with connect() as c:
-  existing=[(i,json.loads(p)) for i,p in c.execute("SELECT id,payload FROM records WHERE kind='visits'")]
+  existing=[(i,normalize(json.loads(p))) for i,p in c.execute("SELECT id,payload FROM records WHERE kind='visits'")]
   for row in rows:
    if not isinstance(row,dict) or not isinstance(row.get('name'),str) or not row['name'].strip(): continue
    d={k:str(row.get(k) or '')[:500] for k in ('name','country','region','year','when','notes','source')}
+   d=normalize(d)
    d['status']='Check'
    evidence=d['source']+': '+d['notes']
    matches=[(i,x) for i,x in existing if norm(x.get('name'))==norm(d['name']) and norm(x.get('country'))==norm(d['country']) and year_of(x) and year_of(x)==year_of(d) and (not x.get('region') or not d['region'] or norm(x['region'])==norm(d['region']))]
