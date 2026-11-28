@@ -14,6 +14,10 @@ bash scripts/update.sh
 
 Open http://127.0.0.1:8000. On a device where public PyPI is explicitly permitted, use `ATLAS_PIP_INDEX_URL=https://pypi.org/simple bash scripts/update.sh` if your configured index fails.
 
+## Product direction
+
+Excel is the master journal and the only required data-entry interface. The local website is optional, with four primary views: Home, Explore, Journeys and Bucket List. Advanced tools expose discovery, reconciliation, recovery and local editing; no advanced workflow is required after a trip. Sync Excel when opening the atlas if desired.
+
 ## Features
 
 - Home: confirmed travel footprint and upcoming journeys.

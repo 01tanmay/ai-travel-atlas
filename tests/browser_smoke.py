@@ -24,8 +24,10 @@ with tempfile.TemporaryDirectory() as tmp:
    page.get_by_role('button',name='Journeys',exact=True).click()
    page.get_by_role('button',name='Travel timeline',exact=True).click()
    assert page.get_by_role('button',name='Photo memories').count()==0
-   page.get_by_role('button',name='Collections',exact=True).click()
+   page.get_by_role('button',name='Bucket List',exact=True).click()
    page.get_by_text('Travel collections',exact=True).wait_for()
+   assert page.locator('nav button').filter(has_text='Discover').count()==0
+   page.get_by_role('button',name='Advanced tools',exact=True).click()
    page.locator('nav button').filter(has_text='Discover').click()
    page.get_by_role('button',name='Merge safe duplicates (1)',exact=True).wait_for()
    page.on('dialog',lambda dialog:dialog.accept())
