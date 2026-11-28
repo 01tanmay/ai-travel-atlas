@@ -25,8 +25,8 @@ class Record(BaseModel):
  data:dict
 @app.get('/api/state')
 def state():
- from backend.normalize import normalize
- return {k:[normalize(r) for r in records(k)] for k in KINDS}
+ from backend.geo import enrich
+ return {k:[enrich(r) if k=='visits' else r for r in records(k)] for k in KINDS}
 @app.put('/api/{kind}/{id}')
 def put(kind:str,id:str,record:Record):
  if kind not in KINDS: raise HTTPException(404)
@@ -102,5 +102,26 @@ def synchronize(record:Record):
   return discover(items,'Google Photos album' if source=='albums' else source,'llama3.2:3b')
  except HTTPException:raise
  except Exception as e:raise HTTPException(502,'Synchronization failed: '+type(e).__name__)
+@app.get('/api/journey-suggestions')
+def journey_suggestions():
+ from backend.journeys import suggest
+ return suggest(records('visits'))
+@app.post('/api/journey-suggestions')
+def accept_journey(record:Record):
+ from backend.journeys import suggest
+ suggestions={r['id']:r for r in suggest(records('visits'))}
+ r=suggestions.get(str(record.data.get('id','')))
+ if not r:raise HTTPException(404,'Suggestion no longer available')
+ with connect() as c:
+  c.execute('INSERT OR IGNORE INTO records VALUES (?,?,?)',(r['id'],'trips',json.dumps({**r,'status':'Completed'})))
+ return {'ok':True}
+@app.get('/api/trip-photos/{trip_id}')
+def trip_photos(trip_id:str):
+ from backend.journeys import matching_photos
+ t=next((r for r in records('trips') if r['id']==trip_id),None)
+ if not t:raise HTTPException(404)
+ with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS photo_evidence (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
+  return matching_photos(t,(json.loads(p) for (p,) in c.execute('SELECT payload FROM photo_evidence')))
 front=ROOT/'frontend'/'dist'
 app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')

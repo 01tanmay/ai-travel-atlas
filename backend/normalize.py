@@ -22,7 +22,9 @@ def reconcile():
  changed=0
  with connect() as c:
   for i,p in c.execute("SELECT id,payload FROM records WHERE kind IN ('visits','goals','trips')").fetchall():
-   old=json.loads(p);new=normalize(old)
+   old=json.loads(p)
+   from backend.geo import enrich
+   new=enrich(old)
    if new!=old:
     new.setdefault('original_geography',{k:old.get(k) for k in ('name','country','region')})
     c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(new),i));changed+=1
