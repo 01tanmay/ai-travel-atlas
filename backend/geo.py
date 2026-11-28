@@ -19,8 +19,13 @@ def enrich(row):
  d=normalize(row)
  if d.get('latitude') not in (None,'') and d.get('longitude') not in (None,''):return d
  code=COUNTRY_CODES.get(d.get('country'))
- if not code:return d
- candidates=[x for x in gazetteer().get(key(d.get('name')),[]) if x[1]==code]
+ candidates=gazetteer().get(key(d.get('name')),[])
+ if code:candidates=[x for x in candidates if x[1]==code]
+ elif d.get('country'):return d
+ elif len(candidates)==1:
+  reverse={v:k for k,v in COUNTRY_CODES.items()}
+  if candidates[0][1] not in reverse:return d
+  d['country']=reverse[candidates[0][1]];d['country_source']='Unique GeoNames city match; verify'
  if len(candidates)==1:
   _,_,lat,lon=candidates[0]
   d.update(latitude=lat,longitude=lon,coordinate_source='GeoNames city centre')

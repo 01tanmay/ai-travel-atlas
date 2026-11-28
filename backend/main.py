@@ -128,5 +128,15 @@ def trip_photos(trip_id:str):
  with connect() as c:
   c.execute('CREATE TABLE IF NOT EXISTS photo_evidence (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
   return matching_photos(t,(json.loads(p) for (p,) in c.execute('SELECT payload FROM photo_evidence')))
+@app.get('/api/audit')
+def evidence_audit():
+ from backend.intelligence import audit
+ from backend.geo import enrich
+ return audit([enrich(r) for r in records('visits')])
+@app.get('/api/goal-suggestions')
+def goal_suggestions():
+ from backend.normalize import key
+ visits=[r for r in records('visits') if r.get('status') in ('Recorded','Visited') and r.get('country')]
+ return [dict(id=g['id'],name=g['name'],collection=g.get('collection','')) for g in records('goals') if g.get('status')!='Visited' and g.get('country') and any(key(v['name'])==key(g['name']) and key(v['country'])==key(g['country']) for v in visits)]
 front=ROOT/'frontend'/'dist'
 app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')

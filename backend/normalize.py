@@ -13,6 +13,13 @@ def normalize(row):
  elif c in COUNTRIES:d['country']=COUNTRIES[c]
  elif c in ('unknown','none','n a',''):d['country']=''
  elif c in ('india','united kingdom','united states','switzerland','germany','spain','belgium'):d['country']=c.title()
+ if 'album' in str(d.get('source','')).lower() and d.get('status')=='Check':
+  name=str(d.get('name',''))
+  match=re.fullmatch(r'(.+?)\s*[_’\x27]\s*(\d{2}|\d{4})\s*',name)
+  if match:
+   y=int(match[2]);y=y+2000 if y<100 else y
+   if 2000<=y<=2026 and (not d.get('year') or str(d['year'])==str(y)):
+    d.setdefault('original_album_title',name);d['name']=match[1].strip();d['year']=str(y)
  n=key(d.get('name'))
  if n in NAMES:d['name']=NAMES[n]
  return d
