@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.idea/
+.env*
+data/
+*.xlsx
+*.sqlite*
+*.zip
+credentials*.json
+token*.json
+archive_browser.html
+frontend/world.geojson
+.DS_Store
