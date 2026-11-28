@@ -8,11 +8,17 @@ ROOT=Path(__file__).resolve().parents[1]
 DB=Path(os.environ.get('ATLAS_DB',str(ROOT/'data'/'atlas.sqlite')))
 app=FastAPI(title='TravelAtlas')
 KINDS=('visits','goals','trips')
+from contextlib import contextmanager
+@contextmanager
 def connect():
  DB.parent.mkdir(parents=True,exist_ok=True)
  c=sqlite3.connect(DB)
- c.execute('CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL)')
- return c
+ try:
+  with c:
+   c.execute('CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL)')
+   yield c
+ finally:
+  c.close()
 def records(kind):
  with connect() as c: return [dict(json.loads(p),id=i) for i,p in c.execute('SELECT id,payload FROM records WHERE kind=? ORDER BY rowid',(kind,))]
 class Record(BaseModel):

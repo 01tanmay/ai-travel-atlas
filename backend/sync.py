@@ -12,7 +12,10 @@ def google():
  p=Path('data/google-token.json');p.parent.mkdir(exist_ok=True)
  c=Credentials.from_authorized_user_file(str(p),SCOPES) if p.exists() else None
  if c and c.expired and c.refresh_token:c.refresh(Request())
- if not c or not c.valid:c=InstalledAppFlow.from_client_secrets_file('data/credentials.json',SCOPES).run_local_server(port=0)
+ if not c or not c.valid:
+  credentials=Path('data/credentials.json')
+  if not credentials.is_file():raise SystemExit('Missing data/credentials.json. Copy your desktop OAuth client file into this private directory, then retry.')
+  c=InstalledAppFlow.from_client_secrets_file(str(credentials),SCOPES).run_local_server(port=0)
  p.write_text(c.to_json());p.chmod(0o600)
  return build('gmail','v1',credentials=c),build('calendar','v3',credentials=c)
 def gmail_items(s,limit):
