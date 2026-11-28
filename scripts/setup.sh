@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+if [ ! -x .venv/bin/python ]; then
+  python3 -m venv .venv
+fi
+pip_args=()
+if [ -n "${ATLAS_PIP_INDEX_URL:-}" ]; then
+  pip_args+=(--index-url "$ATLAS_PIP_INDEX_URL")
+fi
+if ! .venv/bin/python -m pip install "${pip_args[@]}" --retries 1 --timeout 20 -r requirements.txt; then
+  echo "Dependency installation failed. Check the configured package index and network access." >&2
+  echo "Use an approved package index; on a personal device you may set ATLAS_PIP_INDEX_URL explicitly." >&2
+  exit 1
+fi
+.venv/bin/python -m pip check
 mkdir -p data/imports
 .venv/bin/python -m unittest discover -s tests -v
 if [ ! -s frontend/world.geojson ]; then
