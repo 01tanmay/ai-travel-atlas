@@ -71,7 +71,10 @@ def merge(keep,remove):
   if len(rows)!=2:raise ValueError('Record missing')
   a,b=rows[keep],rows[remove]
   if a.get('status') not in ('Check','Visited','Recorded'):raise ValueError('Choose an active visit')
-  if norm(a.get('name'))!=norm(b.get('name')):raise ValueError('Destination names conflict; normalize or edit before merging')
+  from backend.dedup import canonical,compatible
+  a,b=normalize(a),normalize(b)
+  if canonical(a)!=canonical(b):raise ValueError('Destination names conflict; normalize or edit before merging')
+  if not compatible(a,b):raise ValueError('Visit geography or dates conflict')
   if a.get('country') and b.get('country') and norm(a['country'])!=norm(b['country']):raise ValueError('Countries conflict')
   from backend.journeys import visit_dates
   aa,ab=visit_dates(a);ba,bb=visit_dates(b)

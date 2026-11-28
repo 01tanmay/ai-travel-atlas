@@ -222,5 +222,34 @@ def merged_records():
   c.execute('CREATE TABLE IF NOT EXISTS merge_archive (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
   return [{'id':i,'name':json.loads(p).get('name')} for i,p in c.execute('SELECT id,payload FROM merge_archive')]
 
+@app.get('/api/duplicates')
+def duplicates():
+ from backend.dedup import review
+ from backend.geo import enrich
+ return review([enrich(r) for r in records('visits')])
+@app.post('/api/merge-safe')
+def merge_safe():
+ from backend.dedup import review,same_visit
+ from backend.geo import enrich
+ merged=0
+ # One transaction; re-evaluate current records rather than trusting stale client IDs.
+ with connect() as c:
+  c.execute('BEGIN IMMEDIATE')
+  c.execute('CREATE TABLE IF NOT EXISTS merge_archive (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
+  rows={i:dict(enrich(json.loads(p)),id=i) for i,p in c.execute("SELECT id,payload FROM records WHERE kind='visits'")}
+  while True:
+   pairs=review(list(rows.values()))['safe']
+   if not pairs:break
+   for pair in pairs:
+    a,b=rows[pair['keep']],rows[pair['remove']]
+    if b.get('status')!='Check' or not same_visit(a,b):continue
+    original=c.execute('SELECT payload FROM records WHERE id=?',(b['id'],)).fetchone()[0]
+    c.execute('INSERT OR IGNORE INTO merge_archive VALUES (?,?)',(b['id'],original))
+    a['evidence']=list(dict.fromkeys((a.get('evidence') or [])+(b.get('evidence') or [])+[str(b.get('source',''))+': '+str(b.get('notes',''))]))
+    for f in ('country','region','year','when'):
+     if not a.get(f):a[f]=b.get(f)
+    c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps({k:v for k,v in a.items() if k!='id'}),a['id']))
+    c.execute('DELETE FROM records WHERE id=?',(b['id'],));del rows[b['id']];merged+=1
+ return {'merged':merged}
 front=ROOT/'frontend'/'dist'
 app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')
