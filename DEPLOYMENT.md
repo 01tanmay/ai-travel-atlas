@@ -12,3 +12,5 @@ the existing local personal instance for Google OAuth. Do not copy OAuth credent
 or personal data into a container image. Back up the volume before migrations.
 No hosting is provisioned by this repository. Hosting providers may charge; verify
 their terms before deploying. The image does not include a managed TLS proxy.
+
+Photo uploads and image serving are disabled. Existing local image files are not deleted automatically. Album titles remain text evidence.

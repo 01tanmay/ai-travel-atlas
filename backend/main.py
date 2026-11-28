@@ -1,6 +1,6 @@
-import os, sqlite3, json, re
+import os, sqlite3, json
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -9,7 +9,6 @@ DB=Path(os.environ.get('ATLAS_DB',str(ROOT/'data'/'atlas.sqlite')))
 app=FastAPI(title='TravelAtlas',docs_url=None,redoc_url=None,openapi_url=None)
 from backend.auth import install
 install(app)
-MEDIA=Path(os.getenv('ATLAS_MEDIA',str(DB.parent/'media')))
 KINDS=('visits','goals','trips')
 from contextlib import contextmanager
 @contextmanager
@@ -51,15 +50,6 @@ def delete(kind:str,id:str):
  if kind not in KINDS: raise HTTPException(404)
  with connect() as c: c.execute('DELETE FROM records WHERE id=? AND kind=?',(id,kind))
  return {'ok':True}
-@app.get('/api/photos')
-def photos(offset:int=0,limit:int=48,album:str=''):
- with connect() as c:
-  c.execute('CREATE TABLE IF NOT EXISTS photo_evidence (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
-  where=" WHERE instr(lower(json_extract(payload,'$.album')),lower(?))>0" if album else ''
-  args=(album,) if album else ()
-  rows=[json.loads(p) for (p,) in c.execute('SELECT payload FROM photo_evidence'+where+' ORDER BY id LIMIT ? OFFSET ?',args+(max(1,min(limit,200)),max(0,offset)))]
-  total=c.execute('SELECT COUNT(*) FROM photo_evidence'+where,args).fetchone()[0]
- return {'total':total,'items':rows}
 @app.post('/api/merge')
 def merge_records(record:Record):
  from backend.discovery import merge
@@ -76,12 +66,6 @@ def map_regions(country:str):
  if not p.exists():raise HTTPException(404,'Run setup for region data')
  j=json.loads(p.read_text())
  return {'type':'FeatureCollection','features':[f for f in j['features'] if f['properties'].get('country')==country]}
-@app.get('/api/media/{name}')
-def media(name:str):
- if not re.fullmatch(r'[a-f0-9]{64}\.(jpg|jpeg|png|webp)',name):raise HTTPException(404)
- p=MEDIA/name
- if not p.is_file() or p.is_symlink():raise HTTPException(404)
- return FileResponse(p)
 @app.post('/api/reconcile')
 def reconcile_records():
  from backend.normalize import reconcile
@@ -124,14 +108,6 @@ def accept_journey(record:Record):
  with connect() as c:
   c.execute('INSERT OR IGNORE INTO records VALUES (?,?,?)',(r['id'],'trips',json.dumps({**r,'status':'Completed'})))
  return {'ok':True}
-@app.get('/api/trip-photos/{trip_id}')
-def trip_photos(trip_id:str):
- from backend.journeys import matching_photos
- t=next((r for r in records('trips') if r['id']==trip_id),None)
- if not t:raise HTTPException(404)
- with connect() as c:
-  c.execute('CREATE TABLE IF NOT EXISTS photo_evidence (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
-  return matching_photos(t,(json.loads(p) for (p,) in c.execute('SELECT payload FROM photo_evidence')))
 @app.get('/api/audit')
 def evidence_audit():
  from backend.intelligence import audit
@@ -143,42 +119,12 @@ def goal_suggestions():
  visits=[r for r in records('visits') if r.get('status') in ('Recorded','Visited') and r.get('country')]
  return [dict(id=g['id'],name=g['name'],collection=g.get('collection','')) for g in records('goals') if g.get('status')!='Visited' and g.get('country') and any(key(v['name'])==key(g['name']) and key(v['country'])==key(g['country']) for v in visits)]
 @app.post('/api/photo-upload')
-async def photo_upload(request:Request,title:str='Photo',album:str='Travel memories',day:str='',trip_id:str='',cover:bool=False,visit_id:str=''):
- from backend.media import save_image,photo_record,MAX_BYTES
- import hashlib
- from starlette.concurrency import run_in_threadpool
- raw=bytearray()
- async for chunk in request.stream():
-  raw.extend(chunk)
-  if len(raw)>MAX_BYTES:raise HTTPException(413,'Image exceeds 15 MB')
- if trip_id and not any(r['id']==trip_id for r in records('trips')):raise HTTPException(404,'Journey not found')
- if visit_id and not any(r['id']==visit_id for r in records('visits')):raise HTTPException(404,'Visit not found')
- try:
-  name=await run_in_threadpool(save_image,bytes(raw),MEDIA)
-  row=photo_record(name,title,album,day,trip_id)
- except ValueError as e:raise HTTPException(422,str(e))
- if visit_id:row['visit_id']=visit_id
- ident=hashlib.sha256(json.dumps(row,sort_keys=True).encode()).hexdigest()
- with connect() as c:
-  c.execute('CREATE TABLE IF NOT EXISTS photo_evidence (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
-  c.execute('INSERT OR IGNORE INTO photo_evidence VALUES (?,?)',(ident,json.dumps(row)))
-  if cover and (trip_id or visit_id):
-   target=trip_id or visit_id
-   kind='trips' if trip_id else 'visits'
-   existing=c.execute('SELECT payload FROM records WHERE id=? AND kind=?',(target,kind)).fetchone()
-   if existing:
-    value=json.loads(existing[0]);value['cover']=row['url']
-    c.execute('UPDATE records SET payload=? WHERE id=?',(json.dumps(value),target))
- return row
+def photo_upload_disabled():
+ raise HTTPException(410,'Photo storage is disabled; album titles remain available as evidence')
 @app.get('/api/journey-detail/{trip_id}')
 def journey_detail(trip_id:str):
- from backend.journeys import matching_photos
  t=next((r for r in records('trips') if r['id']==trip_id),None)
  if not t:raise HTTPException(404)
- with connect() as c:
-  c.execute('CREATE TABLE IF NOT EXISTS photo_evidence (id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
-  photos=[json.loads(p) for (p,) in c.execute('SELECT payload FROM photo_evidence')]
- linked=[p for p in photos if p.get('trip_id')==trip_id]
- return {'trip':t,'visits':[r for r in records('visits') if r['id'] in (t.get('visit_ids') or [])],'photos':linked,'possible_photos':matching_photos(t,[p for p in photos if not p.get('trip_id')])}
+ return {'trip':t,'visits':[r for r in records('visits') if r['id'] in (t.get('visit_ids') or [])]}
 front=ROOT/'frontend'/'dist'
 app.mount('/',StaticFiles(directory=front if front.exists() else ROOT/'frontend',html=True),name='frontend')
